@@ -1,0 +1,7 @@
+from animation import PantographAnimation
+
+if __name__ == "__main__":
+    # Crée une instance de l'animation avec les paramètres par défaut
+    animation = PantographAnimation()
+
+    animation.run()
