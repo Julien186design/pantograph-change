@@ -1,0 +1,267 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle, Polygon
+from matplotlib.lines import Line2D
+from matplotlib.animation import FuncAnimation
+
+class PantographAnimation:
+    def __init__(
+        self,
+        width: float = 10,
+        height: float = 4,
+        train_length: float = 2,
+        train_height: float = 1,
+        length_of_pantograph_arms: float = 0.5,
+        lowered_pantograph: float = 5,
+        raised_pantograph: float = 50,
+        start_of_the_transition: float = 2 / 8,
+        angle_change_end: float = 1 / 2,
+        positioning_of_pantographs: float = 0.65,
+        duration: int = 10,
+        fps: int = 30,
+        add_rectangle: bool = False,
+        add_polygon: bool = True,
+    ):
+        # Paramètres de l'animation
+        self.width = width
+        self.height = height
+        self.train_length = train_length
+        self.train_height = train_height
+        self.length_of_pantograph_arms = length_of_pantograph_arms
+        self.lowered_pantograph = lowered_pantograph
+        self.raised_pantograph = raised_pantograph
+        self.start_of_the_transition = start_of_the_transition
+        self.end_of_the_transition = 1 - start_of_the_transition
+        self.angle_change_end = angle_change_end
+        self.positioning_of_pantographs = positioning_of_pantographs
+        self.duration = duration
+        self.fps = fps
+        self.total_frames = duration * fps
+        self.add_rectangle = add_rectangle
+        self.add_polygon = add_polygon
+
+
+        self.colors = {
+            "train_fill": (0.2, 0.6, 0.8),
+            "rect_edge": (0.0, 0.0, 0.0),
+            "line": (0.8, 0.2, 0.6),
+        }
+
+
+        # Initialisation de la figure et des éléments graphiques
+        self.fig, self.ax = plt.subplots(figsize=(self.width, self.height))
+        self._setup_axes()
+        self.rect = self._create_rectangle() if self.add_rectangle else None
+        self.lines = self._create_lines()
+        self.poly = self._create_polygon() if self.add_polygon else None
+
+
+
+    def _calculate_adjusted_time(self, t: float) -> float:
+        """
+        Calcule le temps ajusté en fonction de la phase de l'animation.
+
+        Args :
+            t (float) : Temps normalisé entre 0 et 1.
+
+        Returns :
+            float : Temps ajusté pour le calcul de la position x.
+        """
+        if t < self.start_of_the_transition:
+            return t
+        elif t < self.angle_change_end:
+            return (t - self.start_of_the_transition) * 0.5 + self.start_of_the_transition
+        elif t < self.end_of_the_transition:
+            return (t - self.start_of_the_transition) * 0.5 + self.start_of_the_transition
+        else:
+            return (t - self.end_of_the_transition) + (
+                        self.end_of_the_transition - self.start_of_the_transition) * 0.5 + self.start_of_the_transition
+
+    def _calculate_angles(self, t: float) -> np.ndarray:
+        """
+        Calcule les angles des bras du pantographe en fonction du temps.
+
+        Args :
+            t (float) : Temps normalisé entre 0 et 1.
+
+        Returns :
+            np.ndarray : Tableau des angles en degrés pour les quatre bras du pantographe.
+        """
+        angle_degrees = np.zeros(4)
+
+        if t < self.start_of_the_transition:
+            angle_degrees[0] = 90 + self.raised_pantograph
+            angle_degrees[2] = 270 - self.lowered_pantograph
+        elif t < self.angle_change_end:
+            angle_progress = (t - self.start_of_the_transition) / (self.angle_change_end - self.start_of_the_transition)
+            angle_degrees[0] = 90 + self.raised_pantograph - angle_progress * (
+                        self.raised_pantograph - self.lowered_pantograph)
+            angle_degrees[2] = 270 - self.lowered_pantograph
+        elif t < self.end_of_the_transition:
+            angle_progress = (t - self.angle_change_end) / (self.end_of_the_transition - self.angle_change_end)
+            angle_degrees[0] = 90 + self.lowered_pantograph
+            angle_degrees[2] = 270 - self.lowered_pantograph - angle_progress * (
+                        self.raised_pantograph - self.lowered_pantograph)
+        else:
+            angle_degrees[0] = 90 + self.lowered_pantograph
+            angle_degrees[2] = 270 - self.raised_pantograph
+
+        # Calcul des angles restants
+        angle_degrees[1] = 360 - angle_degrees[0]
+        angle_degrees[3] = 360 - angle_degrees[2]
+
+        return angle_degrees
+
+    def _create_lines(self) -> list[Line2D]:
+        """Crée les lignes des pantographes."""
+        lines = []
+        for _ in range(4):
+            line = Line2D(
+                [0, 0],
+                [0, self.height],
+                color=self.colors["line"],
+                linewidth=2,
+            )
+            self.ax.add_line(line)
+            lines.append(line)
+        return lines
+
+    def _create_polygon(self) -> Polygon:
+        """Crée le polygone."""
+
+        underbody = (self.height - self.train_height) / 2
+        fairing = np.zeros(4)
+        fairing[0] = self.train_length + 0.5
+        fairing[1] = underbody + 0.05
+        fairing[2] = fairing[0]
+        fairing[3] = fairing[1] + 0.45
+        self.original_points = np.array([
+            (0, underbody),
+            (self.train_length, underbody),
+            (fairing[0], fairing[1]),
+            (fairing[2], fairing[3]),
+            (self.train_length, underbody + self.train_height),
+            (0, underbody + self.train_height)
+        ])
+        poly = Polygon(
+            self.original_points,
+            closed=True,
+            facecolor=self.colors["train_fill"],
+            edgecolor="black",
+            linewidth=0,
+        )
+        self.ax.add_patch(poly)
+        return poly
+
+    def _create_rectangle(self) -> Rectangle:
+        """Crée le rectangle principal."""
+        rect = Rectangle(
+            (0, 1 + self.height / 2 - self.train_height / 2),
+            self.train_length,
+            self.train_height,
+            linewidth=0,
+            edgecolor=self.colors["rect_edge"],
+            facecolor=self.colors["train_fill"],
+        )
+        self.ax.add_patch(rect)
+        return rect
+
+    def _setup_axes(self) -> None:
+        """Configure les axes de la figure."""
+        self.ax.set_xlim(0, self.width)
+        self.ax.set_ylim(0, self.height)
+        self.ax.set_xmargin(0)
+        self.ax.set_ymargin(0)
+        self.ax.set_position((0.0, 0.0, 1.0, 1.0))
+        self.ax.set_aspect("equal")
+        self.ax.axis("off")
+
+    def pantograph_motion_at_time(self, t: float) -> tuple[float, np.ndarray]:
+        """
+        Calcule la position x du rectangle et les angles des pantographes.
+
+        Args :
+            t (float) : Temps normalisé entre 0 et 1.
+
+        Returns :
+            tuple : (x, angle_radians), où x est la position du rectangle et angle_radians les angles des bras.
+        """
+        t_adjusted = self._calculate_adjusted_time(t)
+        angle_degrees = self._calculate_angles(t)
+        angle_radians = np.radians(angle_degrees)
+
+        # Calcul de x
+        x = -self.train_length + t_adjusted * (self.width + self.train_length)
+
+        return x, angle_radians
+
+    def pantograph_configuration(self, x: float, angle_radians: np.ndarray) -> None:
+        """
+        Met à jour la position et l'orientation des lignes des pantographes.
+
+        Args :
+            x (float) : Position x du rectangle.
+            angle_radians (np.ndarray) : Angles des bras des pantographes en radians.
+        """
+        line_start_x = np.zeros(2)
+        line_start_y = self.height / 2 + self.train_height / 2
+
+        line_start_x[0] = x + self.train_length * self.positioning_of_pantographs
+        line_start_x[1] = x + self.train_length * (1 - self.positioning_of_pantographs)
+
+        # Bras supérieur gauche
+        line_end_x0 = line_start_x[0] + self.length_of_pantograph_arms * np.sin(angle_radians[0])
+        line_end_y0 = line_start_y - self.length_of_pantograph_arms * np.cos(angle_radians[0])
+        self.lines[0].set_data([line_start_x[0], line_end_x0], [line_start_y, line_end_y0])
+
+        # Bras supérieur droit
+        line_end_x1 = line_end_x0 + self.length_of_pantograph_arms * np.sin(angle_radians[1])
+        line_end_y1 = line_end_y0 - self.length_of_pantograph_arms * np.cos(angle_radians[1])
+        self.lines[1].set_data([line_end_x0, line_end_x1], [line_end_y0, line_end_y1])
+
+        # Bras inférieur gauche
+        line_end_x2 = line_start_x[1] + self.length_of_pantograph_arms * np.sin(angle_radians[2])
+        line_end_y2 = line_start_y - self.length_of_pantograph_arms * np.cos(angle_radians[2])
+        self.lines[2].set_data([line_start_x[1], line_end_x2], [line_start_y, line_end_y2])
+
+        # Bras inférieur droit
+        line_end_x3 = line_end_x2 + self.length_of_pantograph_arms * np.sin(angle_radians[3])
+        line_end_y3 = line_end_y2 - self.length_of_pantograph_arms * np.cos(angle_radians[3])
+        self.lines[3].set_data([line_end_x2, line_end_x3], [line_end_y2, line_end_y3])
+
+    def update(self, frame: int) -> tuple:
+        t = frame / self.total_frames
+        x, angle_radians = self.pantograph_motion_at_time(t)
+
+        if self.rect is not None:
+            self.rect.set_x(x)
+
+        self.pantograph_configuration(x, angle_radians)
+
+        if self.poly is not None:
+            poly_points = self.original_points.copy()
+            poly_points[:, 0] += x
+            poly_points_list = [tuple(point) for point in poly_points]
+            #print("poly_points_list:", poly_points_list)  # Affiche la liste des points
+            self.poly.set_xy(poly_points_list)
+
+        elements_to_return = []
+        if self.rect is not None:
+            elements_to_return.append(self.rect)
+        elements_to_return.extend(self.lines)
+        if self.poly is not None:
+            elements_to_return.append(self.poly)
+
+        return tuple(elements_to_return)
+
+    def run(self, output_file: str = "animation.mp4") -> None:
+        """Lance l'animation et sauvegarde le résultat."""
+        anim = FuncAnimation(
+            self.fig,
+            self.update,
+            frames=self.total_frames,
+            blit=True,
+            interval=1000 / self.fps,
+        )
+        anim.save(output_file, writer="ffmpeg", fps=self.fps, dpi=100)
+        print(f"Video generated: {output_file}")
